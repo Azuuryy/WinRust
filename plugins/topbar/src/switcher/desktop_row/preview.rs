@@ -97,7 +97,7 @@ pub(in crate::switcher) unsafe fn refresh() {
         let guid = manager.as_ref().and_then(|m| m.GetWindowDesktopId(windows::Win32::Foundation::HWND(w)).ok()).map(native::bytes);
         let listed = SW.with_borrow(|(wins, _)| wins.contains(&w));
         let Some(&(_, rect, _)) = targets.iter().find(|(id, _, current)| {
-            if listed { *current } else { guid == Some(*id) && !*current }
+            guid.map_or(listed && *current, |owner| owner == *id)
         }) else { continue };
         surfaces.push((w, rect));
     }

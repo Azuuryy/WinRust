@@ -3,6 +3,8 @@ use super::*;
 
 mod action;
 mod native;
+pub(crate) mod catalog;
+pub(super) mod drag;
 pub(super) mod preview;
 use action::Action;
 
@@ -116,7 +118,7 @@ pub(super) fn open() {
     ROW.set(desktop_snapshot().map(|(ids, current)| Row::new(ids, current)));
 }
 
-pub(super) fn clear() { preview::clear(); ROW.take(); }
+pub(super) fn clear() { drag::clear(); catalog::clear(); preview::clear(); ROW.take(); }
 pub(super) fn active() -> bool { ROW.with_borrow(Option::is_some) }
 pub(crate) fn focused() -> bool { ROW.with_borrow(|r| r.as_ref().is_some_and(|r| r.focus.is_some())) }
 
@@ -129,13 +131,14 @@ pub(super) fn layout(width: i32, bottom: i32, available: i32, empty: bool) {
 }
 
 pub(crate) unsafe fn paint(dc: HDC, clip: RECT) {
+    catalog::paint(dc, clip);
     ROW.with_borrow(|row| {
         let Some(row) = row else { return };
         for &(r, raw) in &row.buttons {
             let Some(a) = row.resolve(raw) else { continue };
             if !thumbs::rects_intersect(r, clip) { continue; }
             let active = a == Action::Go(row.current);
-            let focused = row.selected() == Some(a);
+            let focused = if drag::active() { drag::target() == Some(a) } else { row.selected() == Some(a) };
             let hot = row.hover == Some(a);
             let label = match a {
                 Action::Go(i) => row.labels[i].as_str(),
@@ -193,10 +196,12 @@ pub(super) unsafe fn hover(sw: HWND, x: i32, y: i32, on_card: bool) {
 }
 
 pub(super) fn press(x: i32, y: i32) {
+    catalog::press(x,y);
     ROW.with_borrow_mut(|row| if let Some(r) = row { r.pressed = r.hit(x, y); });
 }
 
 pub(super) unsafe fn release(x: i32, y: i32) -> bool {
+    if catalog::release(x,y) { return true; }
     let mut consumed = false;
     let mut paged = false;
     let action = ROW.with_borrow_mut(|row| {
@@ -227,13 +232,27 @@ pub(crate) unsafe fn accept() -> bool {
     true
 }
 
-unsafe fn perform(a: Action) {
+pub(super) unsafe fn redirect_selected() -> bool {
+    if !catalog::all() { return false; }
+    let Some(win) = SW.with_borrow(|(v, i)| v.get(*i).copied().and_then(catalog::lookup)) else { return false };
+    let other = ROW.with_borrow(|row| {
+        let r = row.as_ref()?;
+        r.ids.iter().position(|id| *id == win.desktop).filter(|i| *i != r.current)
+    });
+    let Some(i) = other else { return false };
+    dispatch(Action::Go(i), Some(win));
+    true
+}
+
+unsafe fn perform(a: Action) { dispatch(a, None); }
+
+unsafe fn dispatch(a: Action, win: Option<catalog::Window>) {
     let Some(row) = ROW.take() else { return };
     SWITCHING.store(false, Relaxed);
     // Restoring focus can queue a late foreground request on the old desktop.
     if !matches!(a, Action::Go(i) if i == row.current) { ORIGIN.set(null_mut()); }
     alt_done(true);
-    action::run(a, row.ids, row.current);
+    action::run(a, row.ids, row.current, win);
 }
 
 #[cfg(test)]

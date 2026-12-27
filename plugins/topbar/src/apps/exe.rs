@@ -61,6 +61,14 @@ unsafe fn owner_is_vcl_proxy(owner: HWND) -> bool {
 }
 
 pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
+    collect_app(h, lp, false)
+}
+
+pub(crate) unsafe extern "system" fn collect_desktops(h: HWND, lp: LPARAM) -> i32 {
+    collect_app(h, lp, true)
+}
+
+unsafe fn collect_app(h: HWND, lp: LPARAM, other_desktops: bool) -> i32 {
     if IsWindowVisible(h) == 0 {
         return 1;
     }
@@ -79,7 +87,7 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
         style: GetWindowLongW(h, GWL_STYLE) as u32,
         owned: !owner.is_null(),
         owner_vcl_proxy: owner_is_vcl_proxy(owner),
-        cloaked: cloaked != 0,
+        cloaked: cloaked != 0 && !(other_desktops && cloaked == 2),
         skipped: SKIP.with_borrow(|s| s.contains(&h)),
         iconic: IsIconic(h) != 0,
         width: 0,

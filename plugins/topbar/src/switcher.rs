@@ -63,7 +63,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         let of = |w: HWND| known(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
         // the user can pick the pointer's monitor instead, wherever the active window is
         let active = (opt(Opt::AltTabPointer) == 0).then_some(front);
-        let target = per_monitor(&mut v, active, of, pointer, i18n::style::alttab_per_monitor());
+        let target = per_monitor(&mut v, active, of, pointer, !desktop_row::catalog::all() && i18n::style::alttab_per_monitor());
         if let Some(m) = target {
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -73,6 +73,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
                 v.clear(); // no rectangle to show it on: nothing, rather than another monitor's windows on the bar's one
             }
         }
+        desktop_row::catalog::populate(&mut v);
         let n = v.len();
         if n == 0 && !desktop_row::active() {
             if GetAsyncKeyState(VK_MENU as i32) < 0 {
@@ -181,6 +182,7 @@ pub(super) unsafe fn toggle_task_grid() {
 
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
+    if !cancel && desktop_row::redirect_selected() { return; }
     desktop_row::clear();
     KillTimer(sw, SW_CLIP_TIMER);
     switcher_hover::reset(sw, None);
@@ -224,7 +226,10 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
+        desktop_row::drag::DONE => desktop_row::drag::done(wp, lp),
+        WM_CAPTURECHANGED => desktop_row::drag::lost(),
         WM_MOUSEMOVE => {
+            if desktop_row::drag::moved(x, y) { return 0; }
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;
             }
@@ -254,9 +259,11 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_LBUTTONDOWN => {
             desktop_row::press(x, y);
             let hit = at().filter(|&k| close_at(k) && close_shown(k));
+            if hit.is_none() { desktop_row::drag::begin(at(), x, y); }
             SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).copied())));
         }
         WM_LBUTTONUP => {
+            if desktop_row::drag::release(x,y) { return 0; }
             let pressed = SW_CLOSE_PRESS.take();
             if desktop_row::release(x, y) { return 0; }
             let Some(k) = at() else { return 0 };
@@ -274,6 +281,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
+        WM_MOUSEWHEEL if desktop_row::drag::active() => desktop_row::drag::page((wp >> 16) as i16 > 0),
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0, false),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
         WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
