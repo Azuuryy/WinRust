@@ -2,6 +2,8 @@
 use super::*;
 
 mod action;
+mod native;
+pub(super) mod preview;
 use action::Action;
 
 thread_local! {
@@ -30,12 +32,12 @@ impl Row {
 
     fn dimensions(&self, available: i32) -> (usize, i32) {
         let n = self.ids.len();
-        let fixed = sc(44);
+        let fixed = sc(52);
         let room = available - fixed;
-        if room >= n as i32 * sc(104) {
-            (n, available.min(fixed + n as i32 * sc(144)))
+        if room >= n as i32 * sc(148) {
+            (n, available.min(fixed + n as i32 * sc(194)))
         } else {
-            (((room - sc(80)) / sc(112)).max(1) as usize, available)
+            (((room - sc(80)) / sc(158)).max(1) as usize, available)
         }
     }
 
@@ -50,16 +52,16 @@ impl Row {
         self.hover = None;
         let mut x = (width - span) / 2;
         let mut add = |w: i32, a| {
-            let r = RECT { left: x + sc(3), top: bottom - sc(36), right: x + w - sc(3), bottom };
+            let r = RECT { left: x + sc(3), top: bottom - sc(128), right: x + w - sc(3), bottom };
             self.buttons.push((r, a));
             x += w;
         };
         let paged = slots < self.ids.len();
-        let fixed = sc(44) + if paged { sc(80) } else { 0 };
+        let fixed = sc(52) + if paged { sc(80) } else { 0 };
         if paged { add(sc(40), Action::Prev); }
         for i in 0..slots { add((span - fixed) / slots as i32, Action::Go(i)); }
         if paged { add(sc(40), Action::Next); }
-        add(sc(44), Action::New);
+        add(sc(52), Action::New);
 
     }
 
@@ -72,20 +74,20 @@ impl Row {
         }
     }
 
-    // The × belongs to the active desktop, never to the last item in the strip.
-    fn close_rect(&self) -> Option<RECT> {
+    fn close_rect(&self, index: usize) -> Option<RECT> {
         if self.ids.len() <= 1 { return None; }
-        let r = self.buttons.iter().find(|(_, a)| self.resolve(*a) == Some(Action::Go(self.current)))?.0;
-        let mid = (r.top + r.bottom) / 2;
-        Some(RECT { left: r.right - sc(28), right: r.right - sc(4), top: mid - sc(12), bottom: mid + sc(12) })
+        let r = self.buttons.iter().find(|(_, a)| self.resolve(*a) == Some(Action::Go(index)))?.0;
+        Some(RECT { left: r.right - sc(29), right: r.right - sc(5), top: r.top + sc(4), bottom: r.top + sc(28) })
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<Action> {
-        if self.close_rect().is_some_and(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
-            return Some(Action::Close);
+        let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+        let (_, raw) = self.buttons.iter().find(|(r, _)| inside(r))?;
+        let a = self.resolve(*raw)?;
+        if let Action::Go(i) = a && self.close_rect(i).as_ref().is_some_and(inside) {
+            return Some(Action::Close(i));
         }
-        self.buttons.iter().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-            .and_then(|(_, a)| self.resolve(*a))
+        Some(a)
     }
 
     fn selected(&self) -> Option<Action> {
@@ -110,15 +112,16 @@ impl Row {
 }
 
 pub(super) fn open() {
+    action::cancel();
     ROW.set(desktop_snapshot().map(|(ids, current)| Row::new(ids, current)));
 }
 
-pub(super) fn clear() { ROW.take(); }
+pub(super) fn clear() { preview::clear(); ROW.take(); }
 pub(super) fn active() -> bool { ROW.with_borrow(Option::is_some) }
 pub(crate) fn focused() -> bool { ROW.with_borrow(|r| r.as_ref().is_some_and(|r| r.focus.is_some())) }
 
 pub(super) fn measure(available: i32, empty: bool) -> (i32, i32) {
-    ROW.with_borrow(|row| row.as_ref().map_or((0, 0), |r| (r.dimensions(available).1, sc(if empty { 36 } else { 50 }))))
+    ROW.with_borrow(|row| row.as_ref().map_or((0, 0), |r| (r.dimensions(available).1, sc(if empty { 128 } else { 142 }))))
 }
 
 pub(super) fn layout(width: i32, bottom: i32, available: i32, empty: bool) {
@@ -136,15 +139,20 @@ pub(crate) unsafe fn paint(dc: HDC, clip: RECT) {
             let hot = row.hover == Some(a);
             let label = match a {
                 Action::Go(i) => row.labels[i].as_str(),
-                Action::New => "+", Action::Close => "×", Action::Prev => "‹", Action::Next => "›",
+                Action::New => "+", Action::Close(_) => "×", Action::Prev => "‹", Action::Next => "›",
             };
             let bg = if focused { pal().accent } else if hot { mix(pal().hover, pal().text, 0.15) }
                 else if active { pal().active } else { pal().hover };
             fill(dc, r, bg, sc(12));
+            if matches!(a, Action::Go(_)) {
+                let area = preview::area(r, SW_MON.get());
+                fill(dc, area, mix(pal().bg, pal().accent, 0.13), sc(6));
+            }
             let ink = if focused { on_accent() } else { pal().text };
             let mut text = RECT { left: r.left + sc(5), right: r.right - sc(5), ..r };
-            if active && let Some(close) = row.close_rect() {
-                let over = row.hover == Some(Action::Close);
+            if matches!(a, Action::Go(_)) { text.bottom = r.top + sc(32); }
+            if let Action::Go(i) = a && let Some(close) = row.close_rect(i) {
+                let over = row.hover == Some(Action::Close(i));
                 if over { fill(dc, close, 0x001C_2BC4, sc(6)); }
                 thumbs::text_clipped(dc, "×", close, clip, if over { 0x00FF_FFFF } else { ink }, DT_CENTER);
                 text.right = close.left;
@@ -163,8 +171,10 @@ pub(super) unsafe fn navigate(sw: HWND, back: bool, vertical: bool) -> bool {
     if !active() { return false; }
     let (empty, selected) = SW.with_borrow(|(wins, i)| (wins.is_empty(), *i));
     let bottom = SW_CARDS.with_borrow(|(cards, _)| cards.get(selected).is_none_or(|r| cards.last().is_none_or(|last| r.top == last.top)));
+    let page = ROW.with_borrow(|row| row.as_ref().map(|r| r.first));
     let handled = ROW.with_borrow_mut(|r| r.as_mut().is_some_and(|r| r.step(back, vertical, bottom, empty)));
     if handled {
+        if page != ROW.with_borrow(|row| row.as_ref().map(|r| r.first)) { preview::refresh(); }
         switcher_hover::cancel(sw);
         InvalidateRect(sw, null(), 0);
     }
@@ -188,6 +198,7 @@ pub(super) fn press(x: i32, y: i32) {
 
 pub(super) unsafe fn release(x: i32, y: i32) -> bool {
     let mut consumed = false;
+    let mut paged = false;
     let action = ROW.with_borrow_mut(|row| {
         let row = row.as_mut()?;
         let pressed = row.pressed.take()?;
@@ -199,10 +210,12 @@ pub(super) unsafe fn release(x: i32, y: i32) -> bool {
             Action::Next => row.first += row.slots,
             _ => return Some(a),
         }
+        paged = true;
         row.focus = Some(row.first);
         row.hover = None;
         None
     });
+    if paged { preview::refresh(); }
     if let Some(a) = action { perform(a); }
     else if consumed && !SWWND.get().is_null() { InvalidateRect(SWWND.get(), null(), 0); }
     consumed
@@ -217,6 +230,8 @@ pub(crate) unsafe fn accept() -> bool {
 unsafe fn perform(a: Action) {
     let Some(row) = ROW.take() else { return };
     SWITCHING.store(false, Relaxed);
+    // Restoring focus can queue a late foreground request on the old desktop.
+    if !matches!(a, Action::Go(i) if i == row.current) { ORIGIN.set(null_mut()); }
     alt_done(true);
     action::run(a, row.ids, row.current);
 }

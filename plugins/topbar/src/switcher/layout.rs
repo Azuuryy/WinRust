@@ -24,5 +24,6 @@ pub(crate) unsafe fn sw_layout(sw: HWND) {
     SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
     let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
     switcher_hover::reset(sw, under);
+    desktop_row::preview::refresh();
     load::start(sw);
 }
