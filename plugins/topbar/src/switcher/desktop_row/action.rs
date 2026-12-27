@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicU64;
 pub(super) enum Action { Go(usize), New, Close(usize), Prev, Next }
 
 static REQUEST: AtomicU64 = AtomicU64::new(0);
-static SERIAL: Mutex<()> = Mutex::new(());
+
 type Id = [u8; 16];
 
 fn valid(a: Action, n: usize) -> bool {
@@ -37,7 +37,7 @@ fn current(ids: &[Id]) -> Option<usize> {
     (now == ids).then_some(index)
 }
 
-struct Request { token: u64, ids: Vec<Id>, origin: usize }
+struct Request { token: u64, ids: Vec<Id>, origin: usize, win: Option<catalog::Window> }
 
 impl Request {
     fn live(&self) -> bool { REQUEST.load(Relaxed) == self.token }
@@ -53,38 +53,66 @@ impl Request {
 
     fn go(&self, target: usize) -> bool {
         let start = Instant::now();
-        let mut retries = 0;
-        while self.live() && start.elapsed() < Duration::from_secs(5) {
-            let Some(from) = current(&self.ids) else { break };
-            if from == target { return true; }
-            let expected = match unsafe { native::apply(Action::Go(target), &self.ids, from) } {
-                Some(true) => target,
-                _ => {
-                    let right = target > from;
-                    if !self.key(from, if right { VK_RIGHT } else { VK_LEFT }) { break; }
-                    if right { from + 1 } else { from - 1 }
+        // Let the mouse-up, hiding the picker and its foreground handoff finish first.
+        for _ in 0..3 { pause(); }
+        let mut from = self.origin;
+        let mut retry = false;
+        while self.live() && start.elapsed() < Duration::from_secs(8) {
+            if current(&self.ids) != Some(from) { return false; }
+            if from == target { return self.activate(); }
+            let adjacent = from.abs_diff(target) == 1;
+            let keyboard = if prefer_keys(adjacent, retry) {
+                true
+            } else {
+                match unsafe { native::apply(Action::Go(target), &self.ids, from) } {
+                    Some(true) => false,
+                    _ if self.live() && current(&self.ids) == Some(from) => true,
+                    _ => return false,
                 }
             };
+            let expected = if keyboard {
+                let right = target > from;
+                if !self.key(from, if right { VK_RIGHT } else { VK_LEFT }) { return false; }
+                if right { from + 1 } else { from - 1 }
+            } else { target };
             let mut settled = 0;
-            for _ in 0..36 {
+            let mut seen = false;
+            for _ in 0..56 {
                 pause();
                 if !self.live() { return false; }
                 match current(&self.ids) {
-                    Some(i) if i == expected => settled += 1,
-                    Some(i) if i == from => settled = 0,
+                    Some(i) if i == expected => { settled += 1; seen = true; }
+                    Some(i) if i == from => {
+                        settled = 0;
+                        if seen { break; }
+                    }
+                    None => settled = 0,
                     _ => return false,
                 }
-                if settled == 10 { break; }
+                if settled == 6 && expected == target && !self.activate() { return false; }
+                if settled == 28 { break; }
             }
-            if settled == 10 {
+            if settled == 28 {
                 if expected == target { return true; }
+                from = expected;
+                retry = false;
             } else {
-                // Retry a rejected or bouncing switch once. Never replay a close or create.
-                if retries != 0 || current(&self.ids) != Some(from) { break; }
-                retries += 1;
+                diagnostic(from, expected, keyboard, seen, retry);
+                if retry || current(&self.ids) != Some(from) { return false; }
+                for _ in 0..5 { pause(); }
+                retry = true;
             }
         }
         false
+    }
+
+    fn activate(&self) -> bool {
+        let Some(win) = self.win else { return true };
+        unsafe {
+            if !win.matches() || !native::on_active_desktop(win.raw as HWND, win.desktop) || !self.live() { return false; }
+            bring(active_popup(win.raw as HWND));
+        }
+        true
     }
 
     fn perform(&self, a: Action) -> bool {
@@ -116,12 +144,23 @@ impl Request {
     }
 }
 
+fn prefer_keys(adjacent: bool, retry: bool) -> bool { adjacent != retry }
+
+fn diagnostic(from: usize, expected: usize, keyboard: bool, bounced: bool, retry: bool) {
+    use std::io::Write;
+    let path = appdata_file("topbar-desktops.log");
+    let reset = path.metadata().is_ok_and(|m| m.len() >= 32768);
+    if let Ok(mut log) = std::fs::OpenOptions::new().create(true).write(true).truncate(reset).append(!reset).open(path) {
+        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let _ = writeln!(log, "{time} {}->{} keyboard={keyboard} bounced={bounced} retry={retry}", from+1, expected+1);
+    }
+}
+
 pub(super) fn cancel() { REQUEST.fetch_add(1, Relaxed); }
 
-pub(super) fn run(a: Action, ids: Vec<Id>, origin: usize) {
-    let req = Request { token: REQUEST.fetch_add(1, Relaxed).wrapping_add(1), ids, origin };
+pub(super) fn run(a: Action, ids: Vec<Id>, origin: usize, win: Option<catalog::Window>) {
+    let req = Request { token: REQUEST.fetch_add(1, Relaxed).wrapping_add(1), ids, origin, win };
     shared::spawn(move || {
-        let Ok(_lock) = SERIAL.lock() else { return };
         if !req.perform(a) && req.live() {
             liquid::note("desktop action did not settle");
             unsafe { windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING); }
@@ -138,4 +177,12 @@ fn action_bounds() {
     assert!(!valid(Action::Go(2), 2));
     assert!(valid(Action::Go(0), 2));
     assert!(valid(Action::New, 1));
+}
+
+#[test]
+fn retry_changes_transport() {
+    assert!(prefer_keys(true, false));
+    assert!(!prefer_keys(true, true));
+    assert!(!prefer_keys(false, false));
+    assert!(prefer_keys(false, true));
 }

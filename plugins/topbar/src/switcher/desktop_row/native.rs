@@ -19,7 +19,7 @@ unsafe trait IDesktop: windows::core::IUnknown {
 #[windows::core::interface("53f5ca0b-158f-4124-900c-057158060b27")]
 unsafe trait IDesktops: windows::core::IUnknown {
     fn count_unused(&self) -> HRESULT;
-    fn move_view_unused(&self) -> HRESULT;
+    fn move_view(&self, view: *mut std::ffi::c_void, desktop: *mut std::ffi::c_void) -> HRESULT;
     fn can_move_unused(&self) -> HRESULT;
     fn current(&self, out: *mut Option<IDesktop>) -> HRESULT;
     fn list(&self, out: *mut Option<IObjectArray>) -> HRESULT;
@@ -28,6 +28,56 @@ unsafe trait IDesktops: windows::core::IUnknown {
     fn create(&self, out: *mut Option<IDesktop>) -> HRESULT;
     fn reorder_unused(&self) -> HRESULT;
     fn remove(&self, target: *mut std::ffi::c_void, fallback: *mut std::ffi::c_void) -> HRESULT;
+}
+
+#[windows::core::interface("1841c6d7-4f9d-42c0-af41-8747538f10e5")]
+unsafe trait IViews: windows::core::IUnknown {
+    fn views_unused(&self) -> HRESULT;
+    fn order_unused(&self) -> HRESULT;
+    fn app_unused(&self) -> HRESULT;
+    fn view_for(&self, window: HWND, out: *mut Option<windows::core::IUnknown>) -> HRESULT;
+}
+
+pub(super) unsafe fn window_id(w: HWND) -> Option<[u8; 16]> {
+    use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+    let m: IVirtualDesktopManager = CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).ok()?;
+    m.GetWindowDesktopId(windows::Win32::Foundation::HWND(w)).ok().map(bytes)
+}
+
+pub(super) unsafe fn move_window(w: HWND, pid: u32, from: [u8; 16], to: [u8; 16]) -> Option<()> {
+    if from == to || pid == 0 { return None; }
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+    let _apt = Apartment;
+    let m = manager()?;
+    let target = find(&m, to)?;
+    let shell: IServiceProvider = CoCreateInstance(&SHELL, None, CLSCTX_LOCAL_SERVER).ok()?;
+    let views = shell.QueryService::<IViews>(&IViews::IID).ok()?;
+    let mut view = None;
+    views.view_for(w, &mut view).ok().ok()?;
+    let view = view?;
+    if pid_of(w) != pid || window_id(w)? != from { return None; }
+    m.move_view(view.as_raw(), target.as_raw()).ok().ok()?;
+    for _ in 0..40 {
+        if pid_of(w) != pid { return None; }
+        if window_id(w) == Some(to) { return Some(()); }
+        thread::sleep(std::time::Duration::from_millis(25));
+    }
+    None
+}
+
+pub(super) unsafe fn on_active_desktop(w: HWND, expected: [u8;16]) -> bool {
+    if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() { return false; }
+    let _apt = Apartment;
+    window_id(w) == Some(expected) && active_id().or_else(|| desktop_snapshot().map(|(ids,i)| ids[i])) == Some(expected)
+}
+
+unsafe fn active_id() -> Option<[u8; 16]> {
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+    let _apt = Apartment;
+    let m = manager()?;
+    let mut active = None;
+    m.current(&mut active).ok().ok()?;
+    id(&active?)
 }
 
 pub(super) fn bytes(id: GUID) -> [u8; 16] {
@@ -155,3 +205,6 @@ fn live_temporary_desktop() {
         assert!(switched && returned);
     }
 }
+
+#[cfg(test)]
+mod live;

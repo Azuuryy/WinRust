@@ -13,10 +13,13 @@ pub(crate) unsafe fn sw_layout(sw: HWND) {
     let k = if opt(Opt::BigAltTab) != 0 { 5 } else { 3 }; // halves: bigger than the hover previews (#190)
     let available = scr * 9 / 10 - 2 * pad;
     let (minimum, extra) = desktop_row::measure(available, wins.is_empty());
-    let (mut rects, tw, th) = thumbs::grid(wins.len(), available, sch * 8 / 10 - 2 * pad - extra, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
+    let header = desktop_row::catalog::header();
+    let minimum = if header > 0 { minimum.max(sc(226).min(available)) } else { minimum };
+    let (mut rects, tw, th) = thumbs::grid(wins.len(), available, sch * 8 / 10 - 2 * pad - extra - header, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
     let left = pad + (minimum - tw).max(0) / 2;
-    rects.iter_mut().for_each(|r| *r = RECT { left: r.left + left, top: r.top + pad, right: r.right + left, bottom: r.bottom + pad });
-    let (w, h) = (tw.max(minimum) + 2 * pad, th + 2 * pad + extra);
+    rects.iter_mut().for_each(|r| *r = RECT { left: r.left + left, top: r.top + pad + header, right: r.right + left, bottom: r.bottom + pad + header });
+    let (w, h) = (tw.max(minimum) + 2 * pad, th + 2 * pad + extra + header);
+    desktop_row::catalog::layout(w, pad);
     desktop_row::layout(w, h - pad, available, wins.is_empty());
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);

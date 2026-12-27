@@ -70,7 +70,15 @@ pub(super) unsafe fn paint_cards_region(
         let t = sc(TITLE);
         DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
         let x = close_rect(c);
-        text_clipped(mem, &win_title(w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, paint, pal().text, 0);
+        let mut title = RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t };
+        if host == SWWND.get() && let Some(label) = crate::switcher::desktop_row::catalog::label(w) {
+            let width = sc(112).min((title.right - title.left).max(0) * 2 / 3);
+            let badge = RECT { right: title.left + width, top: title.top + sc(3), bottom: title.bottom - sc(3), ..title };
+            fill(mem, badge, mix(pal().hover, pal().accent, 0.28), sc(8));
+            text_clipped(mem, &label, badge, paint, pal().text, DT_CENTER);
+            title.left = badge.right + sc(6);
+        }
+        text_clipped(mem, &win_title(w), title, paint, pal().text, 0);
         if on || pointed {
             // red under the pointer, like every Windows close box (#610)
             let hot = is_close_hot(k, c);
