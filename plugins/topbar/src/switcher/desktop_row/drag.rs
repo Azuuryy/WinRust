@@ -39,7 +39,7 @@ pub(in crate::switcher) fn lost() {
 
 pub(in crate::switcher) unsafe fn begin(k: Option<usize>, x: i32, y: i32) {
     LOST.set(false);
-    if !super::active() { return; }
+    if !ROW.with_borrow(|r| r.as_ref().is_some_and(|r| r.native_actions)) { return; }
     let Some(win) = SW.with_borrow(|(v, _)| k.and_then(|i| v.get(i)).copied().and_then(catalog::lookup)) else { return };
     PRESS.set(Some(Press { win, x, y, dragging: false }));
     SetCapture(SWWND.get());
@@ -115,6 +115,7 @@ fn drag_threshold_and_valid_target_only() {
     assert!(!crossed(2,-3,4,4));
     assert!(crossed(-4,1,4,4));
     let mut row = Row::new(vec![[1;16],[2;16]], 0);
+    row.native_actions = true;
     row.arrange(sc(600), sc(200), sc(600), false);
     let r = row.buttons[1].0;
     let (x,y) = (r.left+sc(10), r.bottom-sc(10));

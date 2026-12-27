@@ -116,6 +116,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             return 1;
         }
         if k.flags & LLKHF_INJECTED == 0 {
+            if down0 && matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT) && held_mods(k) == (sc::MOD_WIN | sc::MOD_CONTROL) {
+                crate::switcher::desktop_row::manual_switch();
+            }
             WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
             // the release of a key swallowed at key-down (SendInput blocked) is swallowed too
             if !down0 {

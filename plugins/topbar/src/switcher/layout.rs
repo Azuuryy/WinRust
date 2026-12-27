@@ -15,7 +15,8 @@ pub(crate) unsafe fn sw_layout(sw: HWND) {
     let (minimum, extra) = desktop_row::measure(available, wins.is_empty());
     let header = desktop_row::catalog::header();
     let minimum = if header > 0 { minimum.max(sc(226).min(available)) } else { minimum };
-    let (mut rects, tw, th) = thumbs::grid(wins.len(), available, sch * 8 / 10 - 2 * pad - extra - header, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
+    let room = sch * 8 / 10 - 2 * pad - extra - header;
+    let (mut rects, tw, th) = window_grid(wins.len(), available, room, k, header > 0);
     let left = pad + (minimum - tw).max(0) / 2;
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + left, top: r.top + pad + header, right: r.right + left, bottom: r.bottom + pad + header });
     let (w, h) = (tw.max(minimum) + 2 * pad, th + 2 * pad + extra + header);
@@ -45,6 +46,36 @@ pub(crate) unsafe fn sw_layout(sw: HWND) {
             windows_sys::Win32::Graphics::Dwm::DwmFlush();
             cloak(sw, false);
         }
+    }
+}
+
+/// Task View also reserves space for the desktop strip and scope button. When there
+/// are more windows than the regular grid fits, shrink just these cards to keep both accessible.
+fn window_grid(n: usize, width: i32, height: i32, k: i32, task_view: bool) -> (Vec<RECT>, i32, i32) {
+    let gap = sc(thumbs::GAP);
+    let cw = sc(thumbs::CARD_W * k / 2);
+    let ch = sc(thumbs::CARD_H * k / 2);
+    let regular = thumbs::grid(n, width, height, cw, ch, gap);
+    if !task_view || n == 0 || regular.2 <= height || height < 1 { return regular; }
+    let mut best = (0, 0, 0);
+    for cols in 1..=n {
+        let rows = n.div_ceil(cols) as i32;
+        let spacing = gap.min(width / cols as i32 / 6).min(height / rows / 6);
+        let w = (width + spacing) / cols as i32 - spacing;
+        let h = (height + spacing) / rows - spacing;
+        let w = w.min(h * cw / ch.max(1));
+        if w > best.0 { best = (w, (w * ch / cw.max(1)).max(1), spacing); }
+    }
+    thumbs::grid(n, width, height, best.0.max(1), best.1.max(1), best.2)
+}
+
+#[test]
+fn global_grid_preserves_room_for_both_control_rows() {
+    for n in [31, 60, 120] {
+        let (cards, width, height) = window_grid(n, 1201, 404, 5, true);
+        assert_eq!(cards.len(), n);
+        assert!(width <= 1201 && height <= 404);
+        assert!(cards.iter().all(|c| c.left >= 0 && c.right <= width && c.bottom <= height && c.bottom > c.top));
     }
 }
 

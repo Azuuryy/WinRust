@@ -94,7 +94,7 @@ unsafe fn id(d: &IDesktop) -> Option<[u8; 16]> {
     Some(bytes(value))
 }
 
-fn supported() -> bool {
+pub(super) fn supported() -> bool {
     i18n::windows_build() == 22631 && i18n::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR").is_some_and(|v| v >= 3085)
 }
 

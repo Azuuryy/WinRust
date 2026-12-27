@@ -3,6 +3,7 @@ use super::*;
 fn sample(n: usize, current: usize) -> Row {
     let ids = (0..n).map(|i| [i as u8; 16]).collect();
     let mut row = Row::new(ids, current);
+    row.native_actions = true;
     row.arrange(sc(600), sc(200), sc(560), false);
     row
 }
@@ -130,4 +131,12 @@ fn every_visible_desktop_has_its_own_close_hit_target() {
             assert_eq!(row.hit(close.left - 1, close.top + 1), Some(Action::Go(i)));
         }
     }
+}
+
+#[test]
+fn keyboard_fallback_only_offers_closing_the_active_desktop() {
+    let mut row = sample(2, 0);
+    row.native_actions = false;
+    assert!(row.close_rect(0).is_some());
+    assert!(row.close_rect(1).is_none());
 }

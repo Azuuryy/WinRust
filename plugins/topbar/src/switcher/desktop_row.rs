@@ -16,6 +16,7 @@ thread_local! {
 struct Row {
     ids: Vec<[u8; 16]>,
     current: usize,
+    native_actions: bool,
     labels: Vec<String>,
     focus: Option<usize>, // 0..count desktops, then the new desktop button
     hover: Option<Action>,
@@ -30,7 +31,7 @@ impl Row {
         let labels = ids.iter().enumerate().map(|(i, id)| {
             read_custom_name(id).unwrap_or_else(|| default_desktop_name(i))
         }).collect();
-        Self { ids, current, labels, focus: None, hover: None, pressed: None, first: 0, slots: 0, buttons: vec![] }
+        Self { ids, current, native_actions: native::supported(), labels, focus: None, hover: None, pressed: None, first: 0, slots: 0, buttons: vec![] }
     }
 
     fn dimensions(&self, available: i32) -> (usize, i32) {
@@ -78,7 +79,7 @@ impl Row {
     }
 
     fn close_rect(&self, index: usize) -> Option<RECT> {
-        if self.ids.len() <= 1 { return None; }
+        if self.ids.len() <= 1 || (!self.native_actions && index != self.current) { return None; }
         let r = self.buttons.iter().find(|(_, a)| self.resolve(*a) == Some(Action::Go(index)))?.0;
         Some(RECT { left: r.right - sc(29), right: r.right - sc(5), top: r.top + sc(4), bottom: r.top + sc(28) })
     }
@@ -113,6 +114,8 @@ impl Row {
         true
     }
 }
+
+pub(crate) fn manual_switch() { action::cancel(); }
 
 pub(super) fn open() {
     action::cancel();
