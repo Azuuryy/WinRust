@@ -40,13 +40,18 @@ pub(in crate::switcher) unsafe fn populate(wins: &mut Vec<HWND>) {
     if ALL.get() && manager.is_some() {
         let mut others: Vec<HWND> = vec![];
         EnumWindows(Some(collect_desktops), &mut others as *mut _ as LPARAM);
+        let mut remote = Vec::new();
         for w in others {
             if !wins.contains(&w) {
                 let Some(id) = manager.as_ref().and_then(|m| m.GetWindowDesktopId(windows::Win32::Foundation::HWND(w)).ok()).map(native::bytes) else { continue };
                 if id == ids[current] || !ids.contains(&id) { continue; }
-                entries.insert(w, Window { raw: w as usize, pid: pid_of(w), desktop: id });
-                wins.push(w);
+                remote.push((w, id));
             }
+        }
+        frames::filter(&mut remote);
+        for (w, id) in remote {
+            entries.insert(w, Window { raw: w as usize, pid: pid_of(w), desktop: id });
+            wins.push(w);
         }
     }
     for &w in wins.iter() {
