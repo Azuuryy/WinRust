@@ -144,7 +144,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp),
-        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
+        ALT_UP if wp == 2 => {
+            if !switcher::desktop_row::focused() { alt_close(SW.with_borrow(|(_, i)| *i)); }
+        }
+        ALT_UP if wp == 0 && lp == VK_RETURN as LPARAM && switcher::desktop_row::accept() => {}
+        ALT_UP => alt_done(wp == 1),
         VOLUME_READ => handle_volume_read(hwnd),
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         DESKTOP_CHANGED => popups::show_desktop_osd(hwnd),

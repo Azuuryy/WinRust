@@ -74,3 +74,7 @@ Full build: `scripts\build-all.ps1`. Adding a plugin: `docs/agents/build-and-tes
 - Configurable shortcuts go through `common::shortcuts` (see `docs/agents/shortcuts.md`), not hardcoded VK checks.
 - `README*.md` and `ROADMAP*.md` exist in several languages: change them together.
 - Rust 1.95 or later (edition 2024): the locked dependencies need it (`sysinfo`).
+
+## Contexte partagé
+Projet ai-workspace : `winrust` → lis `$AI_WORKSPACE/projects/winrust/project.md`
+et les dernières sessions avant de commencer si ce workspace est disponible.

@@ -115,6 +115,9 @@ pub(super) unsafe fn paint_cards_region(
             DeleteObject(fg);
         }
     }
+    if host == SWWND.get() && !host.is_null() {
+        switcher::desktop_row::paint(mem, paint);
+    }
     SelectObject(mem, of);
     DeleteObject(f);
     frame.present(dc);
