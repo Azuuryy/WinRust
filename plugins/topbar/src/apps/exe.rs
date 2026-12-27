@@ -39,7 +39,7 @@ pub(crate) unsafe fn exe_raw(h: HWND) -> String {
 }
 
 /// A window's class name. 128 UTF-16 units: the old 32-char buffer cut longer classes (Qt, Chromium, helpers) short.
-unsafe fn window_class(h: HWND) -> String {
+pub(crate) unsafe fn window_class(h: HWND) -> String {
     let mut buf = [0u16; 128];
     let n = GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
     String::from_utf16_lossy(&buf[..n.min(buf.len())])

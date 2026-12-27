@@ -2,6 +2,7 @@
 use super::*;
 
 mod action;
+mod frames;
 mod native;
 pub(crate) mod catalog;
 pub(super) mod drag;

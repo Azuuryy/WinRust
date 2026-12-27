@@ -93,15 +93,20 @@ pub(in crate::switcher) unsafe fn refresh() {
     EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM);
     let mut surfaces = vec![];
     for w in windows {
-        if w == shell || surfaces.len() >= 80 { continue; }
+        if w == shell { continue; }
         let guid = manager.as_ref().and_then(|m| m.GetWindowDesktopId(windows::Win32::Foundation::HWND(w)).ok()).map(native::bytes);
         let listed = SW.with_borrow(|(wins, _)| wins.contains(&w));
-        let Some(&(_, rect, _)) = targets.iter().find(|(id, _, current)| {
+        let Some(&(desktop, _, _)) = targets.iter().find(|(id, _, current)| {
             guid.map_or(listed && *current, |owner| owner == *id)
         }) else { continue };
-        surfaces.push((w, rect));
+        surfaces.push((w, desktop));
     }
-    for (w, rect) in surfaces.into_iter().rev() { layers.extend(layer(host, w, mon, rect)); }
+    frames::filter(&mut surfaces);
+    for (w, desktop) in surfaces.into_iter().take(80).rev() {
+        if let Some(&(_, rect, _)) = targets.iter().find(|(id, _, _)| *id == desktop) {
+            layers.extend(layer(host, w, mon, rect));
+        }
+    }
     if active() { LAYERS.set(layers); }
 }
 
