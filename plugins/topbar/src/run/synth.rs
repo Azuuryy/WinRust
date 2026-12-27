@@ -96,9 +96,10 @@ pub(super) unsafe fn queue_alt_up(vk: u16, bar: HWND) -> bool {
 }
 
 pub(super) unsafe fn queue_enter_switch(bar: HWND) {
-    let post = PostMsg { hwnd: bar as isize, msg: ALT_UP, wp: 0, lp: 0 };
+    // Only an explicit Enter can confirm a desktop action. Releasing Alt never does.
+    let post = PostMsg { hwnd: bar as isize, msg: ALT_UP, wp: 0, lp: VK_RETURN as LPARAM };
     if !send_synth(SYNTH.get().and_then(Option::as_ref), SENDINPUT_BLOCKED.load(Relaxed), SynthKey::MaskAndPost { tag: 0, post }) {
-        PostMessageW(bar, ALT_UP, 0, 0);
+        PostMessageW(bar, ALT_UP, 0, post.lp);
     }
 }
 
