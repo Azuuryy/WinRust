@@ -84,10 +84,6 @@ pub(in crate::switcher) unsafe fn refresh() {
         }).collect::<Vec<_>>()
     });
     let shell = FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr());
-    let mut layers = Vec::new();
-    if !shell.is_null() {
-        for &(_, rect, _) in &targets { layers.extend(layer(host, shell, mon, rect)); }
-    }
     let manager: Option<IVirtualDesktopManager> = CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).ok();
     let mut windows: Vec<HWND> = vec![];
     EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM);
@@ -102,6 +98,11 @@ pub(in crate::switcher) unsafe fn refresh() {
         surfaces.push((w, desktop));
     }
     frames::filter(&mut surfaces);
+    if !active() { return; }
+    let mut layers = Vec::new();
+    if !shell.is_null() {
+        for &(_, rect, _) in &targets { layers.extend(layer(host, shell, mon, rect)); }
+    }
     for (w, desktop) in surfaces.into_iter().take(80).rev() {
         if let Some(&(_, rect, _)) = targets.iter().find(|(id, _, _)| *id == desktop) {
             layers.extend(layer(host, w, mon, rect));

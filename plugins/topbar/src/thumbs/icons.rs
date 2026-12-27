@@ -143,7 +143,7 @@ pub(super) fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {
 }
 
 /// DWM may draw a live or retained frame over a card. A successful registration alone does not mean a frame exists.
-unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
+pub(crate) unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
     let mut affinity = WDA_NONE;
     if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }
     let mut id = 0isize;
@@ -172,13 +172,17 @@ unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
 /// The next card of `host`: its icon and preview, for a popup that fills one card at a time. None when the popup is no
 /// longer `current` once the icon is there: asking a window for it lets other messages in.
 pub(crate) unsafe fn next_card(host: HWND, w: HWND, r: &RECT, current: impl Fn() -> bool) -> Option<Option<Thumbnail>> {
+    next_icon(host, w, current).then(|| register_card(host, w, r))
+}
+
+pub(crate) unsafe fn next_icon(host: HWND, w: HWND, current: impl Fn() -> bool) -> bool {
     let icon = load_card_icon(host, w);
     if !current() {
         if !icon.own.is_null() { DestroyIcon(icon.own); }
-        return None;
+        return false;
     }
     CARD_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(icon));
-    Some(register_card(host, w, r))
+    true
 }
 
 pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
